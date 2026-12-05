@@ -43,7 +43,7 @@ export const tools: Tool[] = [
     id: "image-lab",
     category: "image",
     name: "Image lab",
-    summary: "Resize and save JPEG, WebP, PNG, or AVIF. The new file drops camera and location metadata.",
+    summary: "Resize, crop, rotate, adjust, and save JPEG, WebP, PNG, or AVIF. The new file drops camera and location metadata.",
     engine: "Browser encoders",
     privacy: "The picture stays in this tab. Saving a new file drops embedded metadata such as camera and location tags.",
     href: "image/lab/",
@@ -81,7 +81,7 @@ export const tools: Tool[] = [
     id: "clip-desk",
     category: "video",
     name: "Clip desk",
-    summary: "Trim, scale, rotate, mute, and strip tags, then save an MP4.",
+    summary: "Trim, scale, rotate, set loudness and fades, and strip tags, then save an MP4.",
     engine: "WebCodecs",
     privacy:
       "The video stays in this tab. Export uses this browser's codecs. Very long files can run the tab out of memory.",
@@ -91,10 +91,10 @@ export const tools: Tool[] = [
     id: "redact",
     category: "video",
     name: "Redact",
-    summary: "Blur rectangles you draw. Some browsers can also mark faces in a still.",
+    summary: "Blur or pixelate boxes and ellipses, crop the frame, and export. Some browsers can mark faces.",
     engine: "Drawn regions",
     privacy:
-      "The file stays in this tab. Blur is burned into a new image or video. Face finding uses the browser's built-in detector when that browser has one.",
+      "The file stays in this tab. Blur or pixelation is burned into a new image or video. Face finding uses the browser's built-in detector when that browser has one.",
     href: "video/redact/",
   },
   {

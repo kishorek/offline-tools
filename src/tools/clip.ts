@@ -6,9 +6,11 @@ import {
   Input,
   Mp4OutputFormat,
   Output,
+  Quality,
   type ConversionOptions,
 } from "mediabunny";
 import { formatBytes, formatTime, stemName } from "../lib/format";
+import { audioOptions } from "../lib/mix";
 import { bindDrop, bindFileInput, downloadBlob, presentSelect, qs, setProgress, setStatus } from "../ui";
 
 export function mountClip(host: HTMLElement) {
@@ -18,7 +20,7 @@ export function mountClip(host: HTMLElement) {
       <div>
         <div class="stage" id="stage">
           <div class="drop" id="drop">
-            <p>Drop a video. Trim, scale, rotate, or mute it, then save an MP4.</p>
+            <p>Drop a video. Trim, scale, rotate, or set the audio, then save an MP4.</p>
             <button class="ghost" type="button" id="pick">Choose video</button>
           </div>
           <video id="preview" controls hidden></video>
@@ -55,6 +57,30 @@ export function mountClip(host: HTMLElement) {
           </select>
         </label>
         <label class="check"><input id="mute" name="mute" type="checkbox" /> Mute</label>
+        <label class="field">
+          <span class="lbl slider-label"><span>Volume</span><span class="val" id="volume-val">100%</span></span>
+          <input id="volume" name="volume" type="range" min="0" max="200" value="100" />
+        </label>
+        <div class="percent-grid">
+          <label class="field">
+            <span class="lbl slider-label"><span>Fade in</span><span class="val" id="fade-in-val">0.00s</span></span>
+            <input id="fade-in" name="fade-in" type="range" min="0" max="5" step="0.05" value="0" />
+          </label>
+          <label class="field">
+            <span class="lbl slider-label"><span>Fade out</span><span class="val" id="fade-out-val">0.00s</span></span>
+            <input id="fade-out" name="fade-out" type="range" min="0" max="5" step="0.05" value="0" />
+          </label>
+        </div>
+        <label class="field">
+          <span class="lbl">Quality</span>
+          <select id="quality" name="quality">
+            <option value="" selected>Original</option>
+            <option value="high">High</option>
+            <option value="medium">Balanced</option>
+            <option value="low">Small</option>
+          </select>
+        </label>
+        <p class="note">Fades are applied on export. Preview loudness stops at 100%.</p>
         <div class="actions">
           <button class="primary" id="run" type="submit" disabled>Export MP4</button>
           <button class="ghost" id="replace" type="button" hidden>Choose another video</button>
@@ -77,6 +103,10 @@ export function mountClip(host: HTMLElement) {
   const edge = qs<HTMLSelectElement>(host, "#edge");
   const rotate = qs<HTMLSelectElement>(host, "#rotate");
   const mute = qs<HTMLInputElement>(host, "#mute");
+  const volume = qs<HTMLInputElement>(host, "#volume");
+  const fadeIn = qs<HTMLInputElement>(host, "#fade-in");
+  const fadeOut = qs<HTMLInputElement>(host, "#fade-out");
+  const quality = qs<HTMLSelectElement>(host, "#quality");
   const run = qs<HTMLButtonElement>(host, "#run");
   const replace = qs<HTMLButtonElement>(host, "#replace");
   const status = qs<HTMLElement>(host, "#status");
@@ -157,6 +187,18 @@ export function mountClip(host: HTMLElement) {
   end.addEventListener("input", syncTrim);
   presentSelect(edge);
   presentSelect(rotate);
+  presentSelect(quality);
+  const syncLoudness = () => {
+    qs<HTMLElement>(host, "#volume-val").textContent = `${volume.value}%`;
+    qs<HTMLElement>(host, "#fade-in-val").textContent = `${Number(fadeIn.value).toFixed(2)}s`;
+    qs<HTMLElement>(host, "#fade-out-val").textContent = `${Number(fadeOut.value).toFixed(2)}s`;
+    preview.muted = mute.checked || Number(volume.value) === 0;
+    preview.volume = Math.min(1, Number(volume.value) / 100);
+  };
+  volume.addEventListener("input", syncLoudness);
+  fadeIn.addEventListener("input", syncLoudness);
+  fadeOut.addEventListener("input", syncLoudness);
+  mute.addEventListener("change", syncLoudness);
 
   qs<HTMLButtonElement>(host, "#pick").addEventListener("click", () => fileInput.click());
   replace.addEventListener("click", () => fileInput.click());
@@ -190,6 +232,10 @@ export function mountClip(host: HTMLElement) {
       rotate: clockwise,
       longest,
       mute: mute.checked,
+      volume: Number(volume.value) / 100,
+      fadeIn: Number(fadeIn.value),
+      fadeOut: Number(fadeOut.value),
+      quality: quality.value === "high" || quality.value === "medium" || quality.value === "low" ? quality.value : "",
       onProgress: (value) => setProgress(progress, value * 100),
     })
       .then((blob) => {
@@ -216,6 +262,10 @@ async function exportClip(options: {
   rotate: 0 | 90 | 180 | 270;
   longest: number | null;
   mute: boolean;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  quality: "" | "high" | "medium" | "low";
   onProgress: (value: number) => void;
 }): Promise<Blob> {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(options.file) });
@@ -233,24 +283,47 @@ async function exportClip(options: {
     tracks: "primary",
     tags: {},
     trim,
-    audio: options.mute ? { discard: true } : undefined,
+    audio: audioOptions({
+      mute: options.mute,
+      volume: options.volume,
+      fadeIn: options.fadeIn,
+      fadeOut: options.fadeOut,
+      start: options.startAt,
+      end: options.endAt,
+    }),
     video: async (track) => {
       const width = await track.getDisplayWidth();
-      const settings: { width?: number; rotate?: 0 | 90 | 180 | 270 } = {};
+      const settings: {
+        width?: number;
+        rotate?: 0 | 90 | 180 | 270;
+        quality?: Quality;
+        forceTranscode?: boolean;
+      } = {};
       if (options.longest && width > options.longest) settings.width = options.longest;
       if (options.rotate) settings.rotate = options.rotate;
+      if (options.quality) {
+        settings.quality = new Quality(options.quality);
+        settings.forceTranscode = true;
+      }
       return settings;
     },
   };
   try {
     const conversion = await Conversion.init(conversionOptions);
-    if (!conversion.isValid) {
-      const reason = conversion.discardedTracks[0]?.reason;
+    const videoKept = conversion.utilizedTracks.some((track) => track.isVideoTrack());
+    if (!conversion.isValid || !videoKept) {
+      const reason = conversion.discardedTracks.find((entry) => entry.track.isVideoTrack())?.reason;
       throw new Error(
         reason === "undecodable_source_codec" || reason === "no_encodable_target_codec"
           ? "This browser cannot decode or re-encode that video."
           : "That video could not be exported.",
       );
+    }
+    const audioFailed = conversion.discardedTracks.some(
+      (entry) => entry.track.type === "audio" && entry.reason !== "discarded_by_user",
+    );
+    if (audioFailed) {
+      throw new Error("This browser cannot re-encode the audio for that volume or fade.");
     }
     conversion.onProgress = options.onProgress;
     await conversion.execute();

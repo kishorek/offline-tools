@@ -581,7 +581,69 @@ textarea {
 
 .check input { width: 1.1rem; height: 1.1rem; accent-color: var(--red); }
 
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fold {
+  margin: 0 0 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.fold summary {
+  min-height: 32px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  list-style: none;
+}
+
+.fold summary::-webkit-details-marker { display: none; }
+
+.fold[open] summary { margin-bottom: 10px; }
+
+.slider-label,
+.field .lbl.slider-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-transform: uppercase;
+}
+
+.slider-label .val {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.check-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.check-row .check { margin-top: 0; }
+
+input[type="color"] {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+input[type="file"] { max-width: 100%; font-size: 0.85rem; }
+
+.rect-list li[aria-current="true"] { background: var(--bg); }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-top: 8px;
+  background: var(--raised);
+}
 
 .actions .primary,
 .actions .ghost { flex: 1 1 11rem; }
