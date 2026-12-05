@@ -17,11 +17,12 @@ function esc(value: string): string {
   });
 }
 
-function chrome(main: string): string {
+function chrome(main: string, editor = false, foot?: string): string {
   const base = siteBase();
+  const footCopy = foot ?? "Processing happens in this tab. Model-backed tools download their weights once from Hugging Face into this browser.";
   return `
     <a class="skip" href="#main">Skip to content</a>
-    <div class="page">
+    <div class="page${editor ? " editor" : ""}">
       <header class="top">
         <a class="mark" href="${base}">Offline Tools</a>
         <nav aria-label="Categories">
@@ -32,7 +33,7 @@ function chrome(main: string): string {
       </header>
       <main id="main">${main}</main>
       <footer class="foot">
-        <p>Processing happens in this tab. Model-backed tools download their weights once from Hugging Face into this browser.</p>
+        <p>${footCopy}</p>
         <p><a href="https://github.com/kishorek/offline-tools">Source</a></p>
       </footer>
     </div>
@@ -79,15 +80,18 @@ export function mountPage(tool: Tool, mount: (host: HTMLElement) => void) {
   const app = document.querySelector("#app");
   if (!app) throw new Error("Missing #app");
   const category = categories.find((entry) => entry.id === tool.category);
-  app.innerHTML = chrome(`
+  app.innerHTML = chrome(
+    `
     <header class="tool-head">
       <p class="crumb"><a href="${siteBase()}#${tool.category}">${esc(category?.label ?? tool.category)}</a></p>
       <h1>${esc(tool.name)}</h1>
       <p class="dek">${esc(tool.summary)}</p>
-      <p class="note">${esc(tool.privacy)}</p>
     </header>
     <div id="tool"></div>
-  `);
+  `,
+    true,
+    esc(tool.privacy),
+  );
   const host = app.querySelector("#tool");
   if (!(host instanceof HTMLElement)) throw new Error("Missing tool host");
   mount(host);

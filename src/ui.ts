@@ -1,3 +1,63 @@
+/** Replace a native select with a button group that writes back to the same element. */
+export function presentSelect(select: HTMLSelectElement): void {
+  const group = document.createElement("div");
+  group.className = "seg";
+  group.setAttribute("role", "radiogroup");
+  const legend = select.closest("label")?.querySelector(".lbl")?.textContent?.trim();
+  group.setAttribute("aria-label", legend || select.name || "Options");
+
+  const paint = () => {
+    const current = select.value;
+    group.replaceChildren(
+      ...[...select.options].map((option) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "seg-btn";
+        button.textContent = option.textContent;
+        button.setAttribute("role", "radio");
+        const selected = option.value === current;
+        button.setAttribute("aria-checked", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        button.addEventListener("click", () => {
+          if (select.value === option.value) return;
+          select.value = option.value;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        return button;
+      }),
+    );
+  };
+
+  const move = (direction: 1 | -1) => {
+    const options = [...select.options];
+    if (options.length === 0) return;
+    const index = Math.max(0, options.findIndex((option) => option.value === select.value));
+    const next = options[(index + direction + options.length) % options.length];
+    if (!next || next.value === select.value) return;
+    select.value = next.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    group.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  };
+
+  group.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      event.preventDefault();
+      move(1);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      event.preventDefault();
+      move(-1);
+    }
+  });
+
+  select.addEventListener("change", paint);
+  select.classList.add("sr");
+  select.setAttribute("aria-hidden", "true");
+  select.tabIndex = -1;
+  select.insertAdjacentElement("afterend", group);
+  new MutationObserver(paint).observe(select, { childList: true });
+  paint();
+}
+
 export function qs<T extends Element>(root: ParentNode, selector: string): T {
   const node = root.querySelector(selector);
   if (!node) throw new Error(`Missing ${selector}`);

@@ -7,22 +7,21 @@ type Chunk = { text: string; timestamp: [number | null, number | null] };
 
 export function mountTranscribe(host: HTMLElement) {
   host.innerHTML = `
-    <div class="bench">
+    <div class="bench document">
       <div>
-        <div class="stage" id="stage">
+        <div class="stage paper" id="stage">
           <div class="drop" id="drop">
             <p>Drop a WAV, MP3, M4A, or another recording this browser can play. English speech works best.</p>
             <button class="ghost" type="button" id="pick">Choose audio</button>
           </div>
-          <audio id="preview" controls hidden></audio>
+          <textarea id="text" readonly hidden placeholder="The transcript will show up here."></textarea>
         </div>
-        <p class="meta" id="meta"></p>
+        <div class="transport">
+          <audio id="preview" controls hidden></audio>
+          <p class="meta" id="meta"></p>
+        </div>
       </div>
       <form class="controls" id="form">
-        <label class="field">
-          <span class="lbl">Transcript</span>
-          <textarea id="text" readonly placeholder="The transcript will show up here."></textarea>
-        </label>
         <div class="actions">
           <button class="primary" id="run" type="submit" disabled>Transcribe</button>
           <button class="ghost" id="replace" type="button" hidden>Choose another recording</button>
@@ -61,6 +60,7 @@ export function mountTranscribe(host: HTMLElement) {
     transcript = "";
     srt = "";
     text.value = "";
+    text.hidden = false;
     saveTxt.hidden = true;
     saveSrt.hidden = true;
     run.disabled = false;

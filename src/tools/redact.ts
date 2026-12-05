@@ -63,8 +63,8 @@ export function mountRedact(host: HTMLElement) {
         <div class="actions">
           <button class="ghost" id="faces" type="button" hidden>Find faces</button>
         </div>
-        <fieldset>
-          <legend>Add a rectangle, in percent</legend>
+        <fieldset class="props">
+          <legend>Region, percent</legend>
           <div class="percent-grid">
             <label class="field"><span class="lbl">X</span><input id="rx" type="number" min="0" max="100" value="10" /></label>
             <label class="field"><span class="lbl">Y</span><input id="ry" type="number" min="0" max="100" value="10" /></label>

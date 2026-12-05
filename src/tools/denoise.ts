@@ -15,6 +15,7 @@ export function mountDenoise(host: HTMLElement) {
             <p>Drop a recording. Steady hiss, hum, and fan noise are what this is for.</p>
             <button class="ghost" type="button" id="pick">Choose audio</button>
           </div>
+          <canvas id="wave" class="wave" hidden></canvas>
         </div>
         <p class="meta" id="meta"></p>
       </div>
@@ -34,6 +35,7 @@ export function mountDenoise(host: HTMLElement) {
 
   const stage = qs<HTMLElement>(host, "#stage");
   const drop = qs<HTMLElement>(host, "#drop");
+  const wave = qs<HTMLCanvasElement>(host, "#wave");
   const meta = qs<HTMLElement>(host, "#meta");
   const run = qs<HTMLButtonElement>(host, "#run");
   const replace = qs<HTMLButtonElement>(host, "#replace");
@@ -75,6 +77,7 @@ export function mountDenoise(host: HTMLElement) {
     playClean.hidden = true;
     download.hidden = true;
     drop.hidden = true;
+    wave.hidden = true;
     replace.hidden = false;
     meta.textContent = `${next.name} · ${formatBytes(next.size)}`;
     setStatus(status, "busy", "Reading the recording…");
@@ -90,8 +93,14 @@ export function mountDenoise(host: HTMLElement) {
       original = decoded;
       run.disabled = false;
       playOriginal.hidden = false;
+      wave.hidden = false;
+      await yieldToPaint();
+      paintWave(wave, decoded.getChannelData(0), null);
       setStatus(status, "idle", `${decoded.duration.toFixed(1)} seconds, ${decoded.sampleRate} Hz. Ready.`);
     } catch {
+      drop.hidden = false;
+      wave.hidden = true;
+      replace.hidden = true;
       run.disabled = true;
       setStatus(status, "error", "This browser could not decode that audio. WAV, MP3, or FLAC is the sure path.");
     }
@@ -124,6 +133,7 @@ export function mountDenoise(host: HTMLElement) {
         cleaned = samples;
         playClean.hidden = false;
         download.hidden = false;
+        if (original) paintWave(wave, original.getChannelData(0), samples);
         setStatus(status, "ok", "Cleaned. Compare the two playback buttons, then download the WAV.");
       })
       .catch((error: unknown) => {
@@ -139,6 +149,54 @@ export function mountDenoise(host: HTMLElement) {
     if (!cleaned || !file) return;
     downloadBlob(encodeWav(cleaned, SAMPLE_RATE), `${stemName(file.name)}-denoised.wav`);
   });
+}
+
+function paintWave(canvas: HTMLCanvasElement, original: Float32Array, cleaned: Float32Array | null) {
+  const width = Math.max(320, Math.floor(canvas.clientWidth || canvas.parentElement?.clientWidth || 640));
+  const height = Math.max(160, Math.floor(canvas.clientHeight || 220));
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(width * ratio);
+  canvas.height = Math.floor(height * ratio);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.strokeStyle = "rgba(244, 240, 231, 0.2)";
+  ctx.beginPath();
+  ctx.moveTo(0, height / 2);
+  ctx.lineTo(width, height / 2);
+  ctx.stroke();
+  const gain = 0.92 / Math.max(peakOf(original), 1e-4);
+  drawPeaks(ctx, original, width, height, gain, "rgba(244, 240, 231, 0.45)");
+  if (cleaned) drawPeaks(ctx, cleaned, width, height, gain, "#e7d2b8");
+}
+
+function peakOf(samples: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 16) {
+    const value = Math.abs(samples[i] ?? 0);
+    if (value > peak) peak = value;
+  }
+  return peak;
+}
+
+function drawPeaks(ctx: CanvasRenderingContext2D, samples: Float32Array, width: number, height: number, gain: number, color: string) {
+  const step = Math.max(1, Math.floor(samples.length / width));
+  ctx.fillStyle = color;
+  for (let x = 0; x < width; x += 1) {
+    let min = 1;
+    let max = -1;
+    const start = x * step;
+    const end = Math.min(samples.length, start + step);
+    for (let i = start; i < end; i += 1) {
+      const value = samples[i] ?? 0;
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+    const top = (1 - Math.max(-1, Math.min(1, max * gain))) * 0.5 * height;
+    const bottom = (1 - Math.max(-1, Math.min(1, min * gain))) * 0.5 * height;
+    ctx.fillRect(x, top, 1, Math.max(1, bottom - top));
+  }
 }
 
 async function denoiseBuffer(buffer: AudioBuffer): Promise<Float32Array> {

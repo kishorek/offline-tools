@@ -9,7 +9,7 @@ import {
   type ConversionOptions,
 } from "mediabunny";
 import { formatBytes, formatTime, stemName } from "../lib/format";
-import { bindDrop, bindFileInput, downloadBlob, qs, setProgress, setStatus } from "../ui";
+import { bindDrop, bindFileInput, downloadBlob, presentSelect, qs, setProgress, setStatus } from "../ui";
 
 export function mountClip(host: HTMLElement) {
   const canEncode = typeof VideoEncoder !== "undefined";
@@ -26,34 +26,35 @@ export function mountClip(host: HTMLElement) {
         <p class="meta" id="meta"></p>
       </div>
       <form class="controls" id="form">
-        <label class="field">
-          <span class="lbl">Start (seconds)</span>
-          <input id="start" name="start" type="number" min="0" step="0.1" value="0" />
-        </label>
-        <label class="field">
-          <span class="lbl">End (seconds)</span>
-          <input id="end" name="end" type="number" min="0" step="0.1" value="0" />
-        </label>
+        <fieldset class="trim-field">
+          <legend>Trim</legend>
+          <div class="trim" id="trim">
+            <div class="trim-fill" id="trim-fill"></div>
+            <input id="start" name="start" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Trim start" />
+            <input id="end" name="end" type="range" min="0" max="0" step="0.01" value="0" disabled aria-label="Trim end" />
+          </div>
+          <p class="trim-readout" id="trim-readout">0:00 – 0:00</p>
+        </fieldset>
         <label class="field">
           <span class="lbl">Longest edge</span>
           <select id="edge" name="edge">
             <option value="">Original</option>
-            <option value="1920">1920 px</option>
-            <option value="1280">1280 px</option>
-            <option value="854">854 px</option>
-            <option value="640">640 px</option>
+            <option value="1920">1920</option>
+            <option value="1280">1280</option>
+            <option value="854">854</option>
+            <option value="640">640</option>
           </select>
         </label>
         <label class="field">
-          <span class="lbl">Rotate clockwise</span>
+          <span class="lbl">Rotate</span>
           <select id="rotate" name="rotate">
-            <option value="0">None</option>
+            <option value="0">0°</option>
             <option value="90">90°</option>
             <option value="180">180°</option>
             <option value="270">270°</option>
           </select>
         </label>
-        <label class="check"><input id="mute" name="mute" type="checkbox" /> Mute audio</label>
+        <label class="check"><input id="mute" name="mute" type="checkbox" /> Mute</label>
         <div class="actions">
           <button class="primary" id="run" type="submit" disabled>Export MP4</button>
           <button class="ghost" id="replace" type="button" hidden>Choose another video</button>
@@ -71,6 +72,8 @@ export function mountClip(host: HTMLElement) {
   const meta = qs<HTMLElement>(host, "#meta");
   const start = qs<HTMLInputElement>(host, "#start");
   const end = qs<HTMLInputElement>(host, "#end");
+  const trimFill = qs<HTMLElement>(host, "#trim-fill");
+  const trimReadout = qs<HTMLElement>(host, "#trim-readout");
   const edge = qs<HTMLSelectElement>(host, "#edge");
   const rotate = qs<HTMLSelectElement>(host, "#rotate");
   const mute = qs<HTMLInputElement>(host, "#mute");
@@ -106,10 +109,13 @@ export function mountClip(host: HTMLElement) {
       const track = await input.getPrimaryVideoTrack();
       const width = track ? await track.getDisplayWidth() : 0;
       const height = track ? await track.getDisplayHeight() : 0;
-      start.value = "0";
-      end.max = String(duration);
+      start.disabled = false;
+      end.disabled = false;
       start.max = String(duration);
+      end.max = String(duration);
+      start.value = "0";
       end.value = duration.toFixed(2);
+      syncTrim();
       meta.textContent = `${formatBytes(next.size)} · ${width} × ${height} · ${formatTime(duration)}`;
       if (!track) {
         run.disabled = true;
@@ -128,6 +134,30 @@ export function mountClip(host: HTMLElement) {
 
   bindFileInput(fileInput, (next) => void take(next), (next) => next.type.startsWith("video/"), (message) => setStatus(status, "error", message));
   bindDrop(stage, (next) => void take(next), (next) => next.type.startsWith("video/"), (message) => setStatus(status, "error", message));
+  const syncTrim = () => {
+    const max = Number(end.max) || 0;
+    let startAt = Number(start.value);
+    let endAt = Number(end.value);
+    if (endAt < startAt) {
+      if (document.activeElement === start) {
+        end.value = start.value;
+        endAt = startAt;
+      } else {
+        start.value = end.value;
+        startAt = endAt;
+      }
+    }
+    trimReadout.textContent = `${formatTime(startAt)} – ${formatTime(endAt)}`;
+    if (max > 0) {
+      trimFill.style.left = `${(startAt / max) * 100}%`;
+      trimFill.style.width = `${((endAt - startAt) / max) * 100}%`;
+    }
+  };
+  start.addEventListener("input", syncTrim);
+  end.addEventListener("input", syncTrim);
+  presentSelect(edge);
+  presentSelect(rotate);
+
   qs<HTMLButtonElement>(host, "#pick").addEventListener("click", () => fileInput.click());
   replace.addEventListener("click", () => fileInput.click());
 

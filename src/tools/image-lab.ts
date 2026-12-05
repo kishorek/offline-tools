@@ -1,6 +1,6 @@
 import { fitLongestEdge } from "../lib/image";
 import { formatBytes, stemName } from "../lib/format";
-import { bindDrop, bindFileInput, canvasToBlob, downloadBlob, qs, setStatus, supportedImageTypes } from "../ui";
+import { bindDrop, bindFileInput, canvasToBlob, downloadBlob, presentSelect, qs, setStatus, supportedImageTypes } from "../ui";
 
 const LABELS: Record<string, string> = {
   "image/jpeg": "JPEG",
@@ -34,11 +34,11 @@ export function mountImageLab(host: HTMLElement) {
           <span class="lbl">Longest edge</span>
           <select id="edge" name="edge">
             <option value="">Original</option>
-            <option value="2560">2560 px</option>
-            <option value="1920">1920 px</option>
-            <option value="1280" selected>1280 px</option>
-            <option value="800">800 px</option>
-            <option value="480">480 px</option>
+            <option value="2560">2560</option>
+            <option value="1920">1920</option>
+            <option value="1280" selected>1280</option>
+            <option value="800">800</option>
+            <option value="480">480</option>
           </select>
         </label>
         <label class="field">
@@ -126,6 +126,8 @@ export function mountImageLab(host: HTMLElement) {
   bindDrop(stage, (file) => void take(file), (file) => file.type.startsWith("image/"), (message) => setStatus(status, "error", message));
   qs<HTMLButtonElement>(host, "#pick").addEventListener("click", () => fileInput.click());
   replace.addEventListener("click", () => fileInput.click());
+  presentSelect(edge);
+  presentSelect(format);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();

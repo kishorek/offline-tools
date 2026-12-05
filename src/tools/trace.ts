@@ -1,5 +1,5 @@
 import { formatBytes, stemName } from "../lib/format";
-import { bindDrop, bindFileInput, downloadBlob, qs, setStatus } from "../ui";
+import { bindDrop, bindFileInput, downloadBlob, presentSelect, qs, setStatus } from "../ui";
 import { createVTracer, type VTracerPreset } from "vtracer-browser";
 
 export function mountTrace(host: HTMLElement) {
@@ -21,7 +21,7 @@ export function mountTrace(host: HTMLElement) {
           <select id="preset" name="preset">
             <option value="poster" selected>Poster</option>
             <option value="photo">Photo</option>
-            <option value="bw">Black and white</option>
+            <option value="bw">B&W</option>
           </select>
         </label>
         <label class="field">
@@ -52,6 +52,7 @@ export function mountTrace(host: HTMLElement) {
   const status = qs<HTMLElement>(host, "#status");
   const fileInput = qs<HTMLInputElement>(host, "#file");
   const form = qs<HTMLFormElement>(host, "#form");
+  presentSelect(preset);
 
   const tracer = createVTracer();
   let file: File | null = null;
