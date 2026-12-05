@@ -11,7 +11,7 @@ The catalog is grouped into Image, Video, and Audio so more tools can be added l
 | Image | Upscale | 2× super-resolution with Swin2SR. Long edge is capped at 512 px before the model. |
 | Image | Trace | Raster to SVG with VTracer. |
 | Video | Clip desk | Trim, scale, rotate, loudness, fades, and strip tags to MP4. Needs WebCodecs. |
-| Video | Redact | Blur or pixelate boxes and ellipses, with a frame crop. Face finding uses the browser detector when one exists. |
+| Video | Redact | Blur or pixelate by hand, auto-blur faces and text, track a box, and crop the frame. Models run in this tab. |
 | Audio | Transcribe | English speech to text and SRT with Whisper tiny. |
 | Audio | Denoise | Steady noise reduction with RNNoise. Download is a WAV. |
 

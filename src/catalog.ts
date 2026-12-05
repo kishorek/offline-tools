@@ -91,10 +91,10 @@ export const tools: Tool[] = [
     id: "redact",
     category: "video",
     name: "Redact",
-    summary: "Blur or pixelate boxes and ellipses, crop the frame, and export. Some browsers can mark faces.",
-    engine: "Drawn regions",
+    summary: "Blur or pixelate by hand, or auto-blur faces and text, then crop and export.",
+    engine: "MediaPipe, RetinaFace, Tesseract",
     privacy:
-      "The file stays in this tab. Blur or pixelation is burned into a new image or video. Face finding uses the browser's built-in detector when that browser has one.",
+      "The file stays in this tab. Face, text, and tracking models ship with this site and run here. Nothing is uploaded.",
     href: "video/redact/",
   },
   {

@@ -17,6 +17,25 @@ function emitVtracerWasm(): Plugin {
   };
 }
 
+/** tesseract.js points createWorker at its Node worker. Use the browser one. */
+function tesseractBrowserWorker(): Plugin {
+  const nodeWorker = resolve("node_modules/tesseract.js/src/worker/node/index.js");
+  const browserWorker = resolve("node_modules/tesseract.js/src/worker/browser/index.js");
+  return {
+    name: "tesseract-browser-worker",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (!importer?.includes(`${resolve("node_modules/tesseract.js")}`)) return null;
+      const normalized = source.replace(/\\/g, "/");
+      if (normalized === "./worker/node" || normalized.endsWith("/worker/node") || normalized.endsWith("/worker/node/index.js")) {
+        return browserWorker;
+      }
+      if (source === nodeWorker) return browserWorker;
+      return null;
+    },
+  };
+}
+
 const pages = [
   "index.html",
   "image/lab/index.html",
@@ -31,14 +50,21 @@ const pages = [
 
 export default defineConfig({
   base: "/offline-tools/",
-  plugins: [emitVtracerWasm()],
+  plugins: [tesseractBrowserWorker(), emitVtracerWasm()],
   build: {
     rollupOptions: {
       input: Object.fromEntries(pages.map((page) => [page.replace(/[/.]/g, "-"), resolve(page)])),
     },
   },
   optimizeDeps: {
-    exclude: ["@huggingface/transformers", "vtracer-browser", "@shiguredo/rnnoise-wasm"],
+    exclude: [
+      "@huggingface/transformers",
+      "@mediapipe/tasks-vision",
+      "vtracer-browser",
+      "@shiguredo/rnnoise-wasm",
+      "onnxruntime-web",
+      "retinaface",
+    ],
   },
   worker: {
     format: "es",

@@ -4,6 +4,7 @@ import "@fontsource/public-sans/400.css";
 import "@fontsource/public-sans/500.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import { categories, toolsIn, type Tool } from "./catalog";
+import { attachViewports } from "./viewport";
 
 export function siteBase(): string {
   const base = import.meta.env.BASE_URL || "/";
@@ -95,4 +96,5 @@ export function mountPage(tool: Tool, mount: (host: HTMLElement) => void) {
   const host = app.querySelector("#tool");
   if (!(host instanceof HTMLElement)) throw new Error("Missing tool host");
   mount(host);
+  attachViewports(host);
 }

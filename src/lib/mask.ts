@@ -1,8 +1,10 @@
 import { intersectRects, regionActive, strengthPx, toOutputRect } from "./geometry";
+import { regionRectAt } from "./motion";
 import type { NormRect } from "./regions";
 
 export type MaskEffect = "blur" | "pixelate";
 export type MaskShape = "rect" | "ellipse";
+export type MaskSource = "manual" | "face" | "text";
 
 export type MaskRegion = NormRect & {
   effect: MaskEffect;
@@ -10,6 +12,9 @@ export type MaskRegion = NormRect & {
   strength: number;
   start: number;
   end: number;
+  keyframes?: { t: number; rect: NormRect }[];
+  source?: MaskSource;
+  name?: string;
 };
 
 type DrawCtx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -99,7 +104,7 @@ export function paintMasked(
   const frame = ctx.canvas as CanvasImageSource;
   for (const region of regions) {
     if (kind === "video" && !regionActive(region.start, region.end, time)) continue;
-    const visible = intersectRects(region, crop);
+    const visible = intersectRects(regionRectAt(region, time), crop);
     if (!visible) continue;
     drawRegion(ctx, frame, width, height, region, toOutputRect(visible, crop));
   }

@@ -2,34 +2,24 @@ import {
   ALL_FORMATS,
   BlobSource,
   BufferTarget,
-  CanvasSink,
   Conversion,
   Input,
   Mp4OutputFormat,
   Output,
   Quality,
 } from "mediabunny";
+import { imageSource, openVideoSource, type FrameSource } from "../lib/frames";
 import { centeredCropNorm, clampCrop, evenSize, intersectRects, toOutputRect } from "../lib/geometry";
 import { stemName } from "../lib/format";
-import { paintMasked, type MaskEffect, type MaskRegion, type MaskShape } from "../lib/mask";
+import { paintMasked, type MaskEffect, type MaskRegion, type MaskShape, type MaskSource } from "../lib/mask";
 import { audioOptions } from "../lib/mix";
+import { regionRectAt } from "../lib/motion";
 import { normalizeRect, rectFromPercent, type NormRect } from "../lib/regions";
+import type { BlurRegion, FaceScanSettings, TextScanSettings } from "../lib/scan-types";
+import { trackArea } from "../lib/track";
 import { bindDrop, bindFileInput, downloadBlob, presentSelect, qs, setProgress, setStatus } from "../ui";
 
-type FaceBox = { boundingBox: DOMRectReadOnly };
-type FaceDetectorLike = { detect: (source: CanvasImageSource) => Promise<FaceBox[]> };
-
-function faceDetector(maxFaces: number): FaceDetectorLike | null {
-  const ctor = (window as unknown as {
-    FaceDetector?: new (options?: { fastMode?: boolean; maxDetectedFaces?: number }) => FaceDetectorLike;
-  }).FaceDetector;
-  if (!ctor) return null;
-  try {
-    return new ctor({ fastMode: true, maxDetectedFaces: maxFaces });
-  } catch {
-    return null;
-  }
-}
+const REGION_LIMIT = 80;
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number) {
   const r = Math.min(radius, w / 2, h / 2);
@@ -47,21 +37,87 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 }
 
 export function mountRedact(host: HTMLElement) {
-  const detectorAvailable = faceDetector(1) !== null;
   host.innerHTML = `
     <div class="bench">
       <div>
         <div class="stage" id="stage">
           <div class="drop" id="drop">
-            <p>Drop a still or a video. Draw a box or an ellipse over anything that should be hidden.</p>
+            <p>Drop a still or a video. Draw a box, or auto-blur faces and text.</p>
             <button class="ghost" type="button" id="pick">Choose file</button>
           </div>
           <canvas id="view" class="draw" hidden></canvas>
+          <video id="source" playsinline preload="auto" hidden></video>
+        </div>
+        <div class="transport" id="transport" hidden>
+          <button class="ghost" id="play" type="button">Play</button>
+          <label class="scrub">
+            <span class="sr">Time</span>
+            <input id="time" type="range" min="0" max="1" step="0.01" value="0" />
+          </label>
+          <span id="clock">0.00s</span>
         </div>
         <p class="meta" id="meta"></p>
       </div>
       <form class="controls" id="form">
-        <p class="note" id="face-note"></p>
+        <details class="fold" id="auto-fold" open>
+          <summary>Auto-blur</summary>
+          <p class="note">Faces and text are found in this tab. The models ship with this site.</p>
+          <button class="primary" id="scan-faces" type="button" disabled>Auto-blur faces</button>
+          <label class="field">
+            <span class="lbl">Detector</span>
+            <select id="engine">
+              <option value="mediapipe" selected>MediaPipe · fast</option>
+              <option value="retinaface">RetinaFace · detailed</option>
+            </select>
+          </label>
+          <label class="check" id="small-row" hidden><input id="small-faces" type="checkbox" checked /> Small faces</label>
+          <p class="note" id="small-note" hidden>Extra overlapping crops. Slower, and it catches distant faces.</p>
+          <label class="field">
+            <span class="lbl slider-label"><span>Edge padding</span><span class="val" id="pad-val">18%</span></span>
+            <input id="pad" type="range" min="0" max="100" step="1" value="18" />
+          </label>
+          <label class="field">
+            <span class="lbl slider-label"><span>Confidence</span><span class="val" id="conf-val">50%</span></span>
+            <input id="confidence" type="range" min="20" max="90" step="5" value="50" />
+          </label>
+          <div class="percent-grid">
+            <label class="field">
+              <span class="lbl">Sampling</span>
+              <select id="face-rate">
+                <option value="3">3 fps · fast</option>
+                <option value="6" selected>6 fps · balanced</option>
+                <option value="10">10 fps · smooth</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="lbl">Max faces</span>
+              <select id="max-faces">
+                <option value="1">1</option>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+          </div>
+          <button class="primary" id="scan-text" type="button" disabled>Auto-blur text</button>
+          <label class="field">
+            <span class="lbl slider-label"><span>Text confidence</span><span class="val" id="text-conf-val">55%</span></span>
+            <input id="text-confidence" type="range" min="30" max="90" step="5" value="55" />
+          </label>
+          <label class="field">
+            <span class="lbl">Text sampling</span>
+            <select id="text-rate">
+              <option value="0.5">0.5 fps · fast</option>
+              <option value="1" selected>1 fps · balanced</option>
+              <option value="2">2 fps · thorough</option>
+            </select>
+          </label>
+          <p class="note">Text uses Tesseract, in this tab. Area tracking follows a box you draw.</p>
+          <div class="check-row">
+            <button class="ghost" id="clear-faces" type="button">Clear faces</button>
+            <button class="ghost" id="clear-text" type="button">Clear text</button>
+          </div>
+        </details>
         <label class="field">
           <span class="lbl">Effect</span>
           <select id="effect">
@@ -100,23 +156,6 @@ export function mountRedact(host: HTMLElement) {
             <label class="field"><span class="lbl">Height</span><input id="ch" type="number" min="5" max="100" step="0.1" value="100" /></label>
           </div>
         </details>
-        <div id="face-fields" hidden>
-          <label class="field">
-            <span class="lbl slider-label"><span>Edge padding</span><span class="val" id="pad-val">18%</span></span>
-            <input id="pad" type="range" min="0" max="50" step="1" value="18" />
-          </label>
-          <label class="field">
-            <span class="lbl">Max faces</span>
-            <select id="max-faces">
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="12" selected>12</option>
-            </select>
-          </label>
-          <button class="ghost" id="faces" type="button">Find faces</button>
-        </div>
         <fieldset class="props">
           <legend>Region, percent</legend>
           <div class="percent-grid">
@@ -132,6 +171,7 @@ export function mountRedact(host: HTMLElement) {
             </div>
           </div>
           <button class="ghost" id="add" type="button">Add region</button>
+          <button class="ghost" id="track" type="button" hidden>Track selected area</button>
         </fieldset>
         <ul class="rect-list" id="rects"></ul>
         <fieldset class="props" id="audio-fields" hidden>
@@ -175,10 +215,18 @@ export function mountRedact(host: HTMLElement) {
   const stage = qs<HTMLElement>(host, "#stage");
   const drop = qs<HTMLElement>(host, "#drop");
   const view = qs<HTMLCanvasElement>(host, "#view");
+  const video = qs<HTMLVideoElement>(host, "#source");
+  const transport = qs<HTMLElement>(host, "#transport");
+  const play = qs<HTMLButtonElement>(host, "#play");
+  const time = qs<HTMLInputElement>(host, "#time");
+  const clock = qs<HTMLElement>(host, "#clock");
   const meta = qs<HTMLElement>(host, "#meta");
-  const faceNote = qs<HTMLElement>(host, "#face-note");
-  const faceFields = qs<HTMLElement>(host, "#face-fields");
-  const faces = qs<HTMLButtonElement>(host, "#faces");
+  const scanFacesBtn = qs<HTMLButtonElement>(host, "#scan-faces");
+  const scanTextBtn = qs<HTMLButtonElement>(host, "#scan-text");
+  const engine = qs<HTMLSelectElement>(host, "#engine");
+  const smallRow = qs<HTMLElement>(host, "#small-row");
+  const smallNote = qs<HTMLElement>(host, "#small-note");
+  const trackBtn = qs<HTMLButtonElement>(host, "#track");
   const effect = qs<HTMLSelectElement>(host, "#effect");
   const shape = qs<HTMLSelectElement>(host, "#shape");
   const strength = qs<HTMLInputElement>(host, "#strength");
@@ -196,21 +244,28 @@ export function mountRedact(host: HTMLElement) {
   const viewCtx = view.getContext("2d");
   if (!viewCtx) throw new Error("Could not prepare a canvas.");
 
-  faceNote.textContent = detectorAvailable
-    ? "Find faces uses this browser's built-in detector on the current frame."
-    : "This browser has no built-in face detector. Draw regions, or type them as percentages.";
-  faceFields.hidden = !detectorAvailable;
-
   let file: File | null = null;
   let kind: "image" | "video" | null = null;
   let duration = 0;
   let clean: HTMLCanvasElement | null = null;
+  let source: FrameSource | null = null;
+  let videoUrl: string | null = null;
   const regions: MaskRegion[] = [];
   let selected: number | null = null;
   let draft: { x: number; y: number } | null = null;
   let pointer: { x: number; y: number } | null = null;
   let busy = false;
   let suppress = false;
+  let generation = 0;
+  let job: "face" | "text" | "track" | null = null;
+  let playFrame = 0;
+
+  try {
+    const stored = localStorage.getItem("offline-tools:face-detector");
+    if (stored === "retinaface" || stored === "mediapipe") engine.value = stored;
+  } catch {
+    /* private browsing can block storage */
+  }
 
   const num = (id: string) => Number(qs<HTMLInputElement>(host, id).value);
 
@@ -244,6 +299,34 @@ export function mountRedact(host: HTMLElement) {
     qs<HTMLElement>(host, "#volume-val").textContent = `${qs<HTMLInputElement>(host, "#volume").value}%`;
     qs<HTMLElement>(host, "#fade-in-val").textContent = `${Number(qs<HTMLInputElement>(host, "#fade-in").value).toFixed(2)}s`;
     qs<HTMLElement>(host, "#fade-out-val").textContent = `${Number(qs<HTMLInputElement>(host, "#fade-out").value).toFixed(2)}s`;
+    qs<HTMLElement>(host, "#conf-val").textContent = `${qs<HTMLInputElement>(host, "#confidence").value}%`;
+    qs<HTMLElement>(host, "#text-conf-val").textContent = `${qs<HTMLInputElement>(host, "#text-confidence").value}%`;
+  };
+
+  const now = () => (kind === "video" ? video.currentTime || 0 : 0);
+
+  const syncEngine = () => {
+    const detailed = engine.value === "retinaface";
+    smallRow.hidden = !detailed;
+    smallNote.hidden = !detailed;
+  };
+
+  const release = () => {
+    source?.dispose();
+    source = null;
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = null;
+    video.removeAttribute("src");
+    video.load();
+  };
+
+  const rememberEngine = () => {
+    syncEngine();
+    try {
+      localStorage.setItem("offline-tools:face-detector", engine.value);
+    } catch {
+      /* the in-memory choice still works */
+    }
   };
 
   const writeLook = (region: MaskRegion) => {
@@ -276,22 +359,31 @@ export function mountRedact(host: HTMLElement) {
   };
 
   const paint = () => {
-    if (!clean || !viewCtx || !kind) return;
+    if (!viewCtx || !kind) return;
     const crop = readCrop();
-    view.width = Math.max(2, Math.round(clean.width * crop.w));
-    view.height = Math.max(2, Math.round(clean.height * crop.h));
+    const media: CanvasImageSource | null = kind === "video" ? (video.readyState >= 2 ? video : null) : clean;
+    const srcW = kind === "video" ? video.videoWidth : clean?.width ?? 0;
+    const srcH = kind === "video" ? video.videoHeight : clean?.height ?? 0;
+    if (!media || !srcW || !srcH) return;
+    const long = Math.max(srcW * crop.w, srcH * crop.h);
+    const scale = long > 1600 ? 1600 / long : 1;
+    const width = Math.max(2, Math.round(srcW * crop.w * scale));
+    const height = Math.max(2, Math.round(srcH * crop.h * scale));
+    if (view.width !== width) view.width = width;
+    if (view.height !== height) view.height = height;
     const look = readLook();
     const drawn = [...regions];
     if (pointer && draft) {
       const extra = box(draft, pointer);
-      if (extra) drawn.push({ ...extra, ...look });
+      if (extra) drawn.push({ ...extra, ...look, source: "manual" });
     }
-    paintMasked(viewCtx, clean, clean.width, clean.height, drawn, 0, crop, kind);
+    const timeAt = now();
+    paintMasked(viewCtx, media, srcW, srcH, drawn, timeAt, crop, kind);
     viewCtx.save();
     viewCtx.strokeStyle = "#6e221b";
     viewCtx.lineWidth = Math.max(2, view.width / 400);
     for (const region of drawn) {
-      const visible = intersectRects(region, crop);
+      const visible = intersectRects(regionRectAt(region, timeAt), crop);
       if (!visible) continue;
       const rect = toOutputRect(visible, crop);
       const x = rect.x * view.width;
@@ -318,8 +410,10 @@ export function mountRedact(host: HTMLElement) {
       label.type = "button";
       label.className = "ghost";
       const effectName = region.effect === "pixelate" ? "Pixelate" : "Blur";
+      const at = regionRectAt(region, now());
       const timingText = kind === "video" ? ` · ${region.start.toFixed(1)}–${region.end.toFixed(1)}s` : "";
-      label.textContent = `${index + 1}. ${effectName} · ${Math.round(region.x * 100)}%, ${Math.round(region.y * 100)}% · ${Math.round(region.w * 100)} × ${Math.round(region.h * 100)}${timingText}`;
+      const frames = region.keyframes && region.keyframes.length > 1 ? ` · ${region.keyframes.length} kf` : "";
+      label.textContent = `${region.name ?? index + 1} · ${effectName} · ${Math.round(at.x * 100)}%, ${Math.round(at.y * 100)}%${frames}${timingText}`;
       label.addEventListener("click", () => {
         selected = index;
         writeLook(region);
@@ -341,52 +435,105 @@ export function mountRedact(host: HTMLElement) {
       item.append(label, remove);
       list.append(item);
     });
-    run.disabled = !file || regions.length === 0 || (kind === "video" && typeof VideoEncoder === "undefined");
+    run.disabled = busy || !file || regions.length === 0 || (kind === "video" && typeof VideoEncoder === "undefined");
     run.textContent = kind === "video" ? "Export MP4" : "Download PNG";
+    const current = selected === null ? null : regions[selected];
+    trackBtn.hidden = kind !== "video" || !current || current.source === "face" || current.source === "text";
   };
 
-  const useCanvas = (source: CanvasImageSource, width: number, height: number, nextKind: "image" | "video", note: string) => {
+  const useCanvas = (bitmap: CanvasImageSource, width: number, height: number, note: string) => {
     clean = document.createElement("canvas");
     clean.width = width;
     clean.height = height;
     const ctx = clean.getContext("2d");
     if (!ctx) throw new Error("Could not prepare a canvas.");
-    ctx.drawImage(source, 0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    kind = "image";
+    duration = 0;
+    source = imageSource(clean);
+    transport.hidden = true;
     view.hidden = false;
     drop.hidden = true;
     replace.hidden = false;
+    scanFacesBtn.disabled = false;
+    scanTextBtn.disabled = false;
     regions.splice(0, regions.length);
     selected = null;
-    kind = nextKind;
-    timing.hidden = nextKind !== "video";
-    audioFields.hidden = nextKind !== "video";
-    if (nextKind === "video") qs<HTMLInputElement>(host, "#out").value = duration.toFixed(2);
+    timing.hidden = true;
+    audioFields.hidden = true;
+    if (aspect.value !== "free") writeCrop(centeredCropNorm(width, height, Number(aspect.value)));
     meta.textContent = note;
-    if (aspect.value !== "free") {
-      writeCrop(centeredCropNorm(width, height, Number(aspect.value)));
-    }
     renderList();
     paint();
-    setStatus(status, "idle", nextKind === "video" ? "Regions can cover the whole clip, or a start and end." : "Draw or add at least one region.");
+    setStatus(status, "idle", "Draw a region, or auto-blur faces and text.");
   };
 
   const take = async (next: File) => {
+    generation += 1;
+    job = null;
+    release();
     file = next;
     setStatus(status, "busy", "Reading the file…");
     try {
       if (next.type.startsWith("image/")) {
         const bitmap = await createImageBitmap(next);
-        duration = 0;
-        useCanvas(bitmap, bitmap.width, bitmap.height, "image", `${bitmap.width} × ${bitmap.height}`);
+        useCanvas(bitmap, bitmap.width, bitmap.height, `${bitmap.width} × ${bitmap.height}`);
         bitmap.close();
         return;
       }
       if (next.type.startsWith("video/")) {
-        const frame = await firstFrame(next);
-        duration = frame.duration;
-        useCanvas(frame.canvas, frame.canvas.width, frame.canvas.height, "video", `Frame for placing blur · ${frame.canvas.width} × ${frame.canvas.height}`);
-        if (typeof VideoEncoder === "undefined") {
-          setStatus(status, "error", "This browser can show the frame, but it cannot encode a new video.");
+        videoUrl = URL.createObjectURL(next);
+        video.src = videoUrl;
+        await new Promise<void>((resolve, reject) => {
+          const ok = () => {
+            video.removeEventListener("loadeddata", ok);
+            video.removeEventListener("error", bad);
+            resolve();
+          };
+          const bad = () => {
+            video.removeEventListener("loadeddata", ok);
+            video.removeEventListener("error", bad);
+            reject(new Error("Could not read that video."));
+          };
+          video.addEventListener("loadeddata", ok);
+          video.addEventListener("error", bad);
+        });
+        duration = Number.isFinite(video.duration) ? video.duration : 0;
+        kind = "video";
+        clean = null;
+        view.hidden = false;
+        drop.hidden = true;
+        replace.hidden = false;
+        scanFacesBtn.disabled = false;
+        scanTextBtn.disabled = false;
+        regions.splice(0, regions.length);
+        selected = null;
+        timing.hidden = false;
+        audioFields.hidden = false;
+        transport.hidden = false;
+        qs<HTMLInputElement>(host, "#out").value = duration.toFixed(2);
+        time.max = String(Math.max(duration, 0.01));
+        time.value = "0";
+        if (aspect.value !== "free" && video.videoWidth) {
+          writeCrop(centeredCropNorm(video.videoWidth, video.videoHeight, Number(aspect.value)));
+        }
+        meta.textContent = `${video.videoWidth} × ${video.videoHeight} · ${duration.toFixed(2)}s`;
+        try {
+          source = await openVideoSource(next);
+        } catch (error) {
+          source = null;
+          setStatus(status, "error", error instanceof Error ? error.message : "This browser cannot scan that video.");
+        }
+        renderList();
+        paint();
+        if (source) {
+          setStatus(
+            status,
+            typeof VideoEncoder === "undefined" ? "error" : "idle",
+            typeof VideoEncoder === "undefined"
+              ? "This browser can preview the clip, but it cannot encode a new video."
+              : "Draw a region, or auto-blur faces and text.",
+          );
         }
         return;
       }
@@ -403,8 +550,13 @@ export function mountRedact(host: HTMLElement) {
   presentSelect(effect);
   presentSelect(shape);
   presentSelect(aspect);
+  presentSelect(engine);
+  presentSelect(qs<HTMLSelectElement>(host, "#face-rate"));
   presentSelect(qs<HTMLSelectElement>(host, "#max-faces"));
+  presentSelect(qs<HTMLSelectElement>(host, "#text-rate"));
   presentSelect(qs<HTMLSelectElement>(host, "#vquality"));
+  syncEngine();
+  engine.addEventListener("change", rememberEngine);
 
   const localPoint = (event: PointerEvent) => {
     const rect = view.getBoundingClientRect();
@@ -416,7 +568,8 @@ export function mountRedact(host: HTMLElement) {
   };
 
   view.addEventListener("pointerdown", (event) => {
-    if (!clean) return;
+    if (stage.dataset.pan === "true") return;
+    if (kind === "video" ? video.readyState < 2 : !clean) return;
     view.setPointerCapture(event.pointerId);
     draft = localPoint(event);
     pointer = draft;
@@ -432,8 +585,8 @@ export function mountRedact(host: HTMLElement) {
     const region = end ? box(draft, end) : null;
     draft = null;
     pointer = null;
-    if (region && regions.length < 20) {
-      regions.push({ ...region, ...readLook() });
+    if (region && regions.length < REGION_LIMIT) {
+      regions.push({ ...region, ...readLook(), source: "manual" });
       selected = regions.length - 1;
     }
     renderList();
@@ -445,11 +598,11 @@ export function mountRedact(host: HTMLElement) {
       setStatus(status, "error", "That rectangle is too small or outside the frame.");
       return;
     }
-    if (regions.length >= 20) {
-      setStatus(status, "error", "Twenty regions is the limit.");
+    if (regions.length >= REGION_LIMIT) {
+      setStatus(status, "error", "Eighty regions is the limit.");
       return;
     }
-    regions.push({ ...region, ...readLook() });
+    regions.push({ ...region, ...readLook(), source: "manual" });
     selected = regions.length - 1;
     renderList();
     paint();
@@ -463,7 +616,7 @@ export function mountRedact(host: HTMLElement) {
   for (const id of ["#effect", "#shape"]) {
     qs<HTMLSelectElement>(host, id).addEventListener("change", applyLook);
   }
-  for (const id of ["#strength", "#in", "#out", "#pad", "#volume", "#fade-in", "#fade-out"]) {
+  for (const id of ["#strength", "#in", "#out", "#pad", "#volume", "#fade-in", "#fade-out", "#confidence", "#text-confidence"]) {
     qs<HTMLInputElement>(host, id).addEventListener("input", () => {
       syncStrengthLabel();
       if (id === "#strength" || id === "#in" || id === "#out") applyLook();
@@ -471,11 +624,13 @@ export function mountRedact(host: HTMLElement) {
     });
   }
   aspect.addEventListener("change", () => {
-    if (!clean || aspect.value === "free") {
+    const width = kind === "video" ? video.videoWidth : clean?.width ?? 0;
+    const height = kind === "video" ? video.videoHeight : clean?.height ?? 0;
+    if (!width || !height || aspect.value === "free") {
       paint();
       return;
     }
-    writeCrop(centeredCropNorm(clean.width, clean.height, Number(aspect.value)));
+    writeCrop(centeredCropNorm(width, height, Number(aspect.value)));
     paint();
   });
   for (const id of ["#cx", "#cy", "#cw", "#ch"]) {
@@ -490,50 +645,267 @@ export function mountRedact(host: HTMLElement) {
     });
   }
 
-  faces.addEventListener("click", () => {
-    const maxFaces = Number(qs<HTMLSelectElement>(host, "#max-faces").value) || 12;
-    const detector = faceDetector(maxFaces);
-    if (!detector || !clean) return;
-    setStatus(status, "busy", "Looking for faces…");
-    const padding = num("#pad") / 100;
-    const current = clean;
-    void detector.detect(current).then((found) => {
-      const ranked = [...found].sort((a, b) => b.boundingBox.width * b.boundingBox.height - a.boundingBox.width * a.boundingBox.height);
-      regions.splice(0, regions.length);
-      selected = null;
-      const look = readLook();
-      for (const face of ranked.slice(0, maxFaces)) {
-        const boxWidth = face.boundingBox.width / current.width;
-        const boxHeight = face.boundingBox.height / current.height;
-        const region = normalizeRect(
-          face.boundingBox.x / current.width - boxWidth * padding,
-          face.boundingBox.y / current.height - boxHeight * padding,
-          (face.boundingBox.x + face.boundingBox.width) / current.width + boxWidth * padding,
-          (face.boundingBox.y + face.boundingBox.height) / current.height + boxHeight * padding,
-        );
-        if (region) regions.push({ ...region, ...look, start: 0, end: kind === "video" ? duration : 1 });
-      }
-      renderList();
-      paint();
-      setStatus(status, found.length ? "ok" : "idle", found.length ? `Marked ${regions.length} face${regions.length === 1 ? "" : "s"}.` : "No faces found in this frame.");
-    }).catch(() => {
-      setStatus(status, "error", "Face finding failed in this browser.");
+  const faceSettings = (): FaceScanSettings => ({
+    engine: engine.value === "retinaface" ? "retinaface" : "mediapipe",
+    sampleRate: Number(qs<HTMLSelectElement>(host, "#face-rate").value) || 6,
+    minConfidence: num("#confidence") / 100,
+    padding: num("#pad") / 100,
+    maxFaces: Number(qs<HTMLSelectElement>(host, "#max-faces").value) || 2,
+    smallFaces: qs<HTMLInputElement>(host, "#small-faces").checked,
+  });
+
+  const textSettings = (): TextScanSettings => ({
+    sampleRate: Number(qs<HTMLSelectElement>(host, "#text-rate").value) || 1,
+    minConfidence: num("#text-confidence"),
+  });
+
+  const adopt = (found: BlurRegion[], origin: MaskSource) => {
+    const kept = regions.filter((region) => region.source !== origin);
+    const room = Math.max(0, REGION_LIMIT - kept.length);
+    const added = found.slice(0, room).map((region): MaskRegion => {
+      const rect = region.keyframes[0]?.rect ?? { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+      return {
+        ...rect,
+        effect: region.effect,
+        shape: region.shape,
+        strength: region.strength,
+        start: kind === "video" ? region.start : 0,
+        end: kind === "video" ? region.end : 1,
+        keyframes: region.keyframes,
+        source: origin,
+        name: region.name,
+      };
     });
+    regions.splice(0, regions.length, ...[...kept, ...added].sort((a, b) => a.start - b.start));
+    selected = added[0] ? regions.indexOf(added[0]) : null;
+  };
+
+  const finishJob = () => {
+    job = null;
+    busy = false;
+    scanFacesBtn.textContent = "Auto-blur faces";
+    scanTextBtn.textContent = "Auto-blur text";
+    trackBtn.textContent = "Track selected area";
+    setProgress(progress, null);
+    renderList();
+  };
+
+  const ensureSource = async (): Promise<FrameSource> => {
+    if (source) return source;
+    if (kind === "image" && clean) {
+      source = imageSource(clean);
+      return source;
+    }
+    if (kind === "video" && file) {
+      source = await openVideoSource(file);
+      return source;
+    }
+    throw new Error("Open a file first.");
+  };
+
+  const runScan = async (which: "face" | "text") => {
+    if (!file || !kind) return;
+    if (job === which) {
+      generation += 1;
+      finishJob();
+      setStatus(status, "idle", "Cancelled.");
+      return;
+    }
+    if (busy) return;
+    const token = ++generation;
+    job = which;
+    busy = true;
+    renderList();
+    const button = which === "face" ? scanFacesBtn : scanTextBtn;
+    button.textContent = "Cancel";
+    setProgress(progress, 2);
+    try {
+      const frames = await ensureSource();
+      const start = 0;
+      const end = kind === "image" ? 1 : Math.max(duration, 0.2);
+      if (which === "face") {
+        const { scanFaces } = await import("../lib/scan-faces");
+        const settings = faceSettings();
+        if (kind === "image") settings.sampleRate = Math.min(settings.sampleRate, 2);
+        const result = await scanFaces(
+          frames,
+          start,
+          end,
+          settings,
+          (update) => {
+            if (token !== generation) return;
+            setStatus(status, "busy", update.message);
+            setProgress(progress, update.progress * 100);
+          },
+          () => token !== generation,
+        );
+        if (token !== generation) return;
+        adopt(result.regions, "face");
+        setStatus(
+          status,
+          result.regions.length ? "ok" : "idle",
+          result.regions.length
+            ? `${result.regions.length} face track${result.regions.length === 1 ? "" : "s"} added.`
+            : "No faces found in this range.",
+        );
+      } else {
+        const { scanText } = await import("../lib/scan-text");
+        const settings = textSettings();
+        if (kind === "image") settings.sampleRate = Math.max(settings.sampleRate, 2);
+        const result = await scanText(
+          frames,
+          start,
+          end,
+          settings,
+          (update) => {
+            if (token !== generation) return;
+            setStatus(status, "busy", update.message);
+            setProgress(progress, update.progress * 100);
+          },
+          () => token !== generation,
+        );
+        if (token !== generation) return;
+        adopt(result.regions, "text");
+        setStatus(
+          status,
+          result.regions.length ? "ok" : "idle",
+          result.regions.length
+            ? `${result.regions.length} text region${result.regions.length === 1 ? "" : "s"} added.`
+            : "No readable text found.",
+        );
+      }
+      paint();
+    } catch (error) {
+      if (token !== generation || (error instanceof Error && error.message === "cancelled")) return;
+      setStatus(status, "error", error instanceof Error ? error.message : "Scan failed.");
+    } finally {
+      if (token === generation) finishJob();
+    }
+  };
+
+  const runTrack = async () => {
+    if (job === "track") {
+      generation += 1;
+      finishJob();
+      setStatus(status, "idle", "Cancelled.");
+      return;
+    }
+    if (busy || kind !== "video" || selected === null) return;
+    const region = regions[selected];
+    if (!region || region.source === "face" || region.source === "text") return;
+    if (region.end - region.start < 0.2) {
+      setStatus(status, "error", "That region is too short to track. Extend its out point first.");
+      return;
+    }
+    const token = ++generation;
+    job = "track";
+    busy = true;
+    renderList();
+    trackBtn.textContent = "Cancel";
+    setProgress(progress, 2);
+    try {
+      const frames = await ensureSource();
+      const result = await trackArea(
+        frames,
+        regionRectAt(region, region.start),
+        region.start,
+        region.end,
+        (value, message) => {
+          if (token !== generation) return;
+          setStatus(status, "busy", message);
+          setProgress(progress, value * 100);
+        },
+        () => token !== generation,
+      );
+      if (token !== generation) return;
+      region.keyframes = result.keyframes;
+      region.name = "Tracked area";
+      const at = regionRectAt(region, now());
+      region.x = at.x;
+      region.y = at.y;
+      region.w = at.w;
+      region.h = at.h;
+      paint();
+      setStatus(status, "ok", result.lost ? "Tracked, but the subject was lost near the end." : "Area tracked.");
+    } catch (error) {
+      if (token !== generation || (error instanceof Error && error.message === "cancelled")) return;
+      setStatus(status, "error", error instanceof Error ? error.message : "Tracking failed.");
+    } finally {
+      if (token === generation) finishJob();
+    }
+  };
+
+  scanFacesBtn.addEventListener("click", () => void runScan("face"));
+  scanTextBtn.addEventListener("click", () => void runScan("text"));
+  trackBtn.addEventListener("click", () => void runTrack());
+  qs<HTMLButtonElement>(host, "#clear-faces").addEventListener("click", () => {
+    for (let index = regions.length - 1; index >= 0; index -= 1) {
+      if (regions[index]?.source === "face") regions.splice(index, 1);
+    }
+    selected = null;
+    renderList();
+    paint();
+  });
+  qs<HTMLButtonElement>(host, "#clear-text").addEventListener("click", () => {
+    for (let index = regions.length - 1; index >= 0; index -= 1) {
+      if (regions[index]?.source === "text") regions.splice(index, 1);
+    }
+    selected = null;
+    renderList();
+    paint();
+  });
+
+  const syncClock = () => {
+    const value = kind === "video" ? video.currentTime || 0 : 0;
+    clock.textContent = `${value.toFixed(2)}s`;
+    if (document.activeElement !== time) time.value = String(value);
+  };
+  const tick = () => {
+    syncClock();
+    paint();
+    if (!video.paused && !video.ended) playFrame = requestAnimationFrame(tick);
+  };
+  video.addEventListener("play", () => {
+    play.textContent = "Pause";
+    cancelAnimationFrame(playFrame);
+    playFrame = requestAnimationFrame(tick);
+  });
+  video.addEventListener("pause", () => {
+    play.textContent = "Play";
+    cancelAnimationFrame(playFrame);
+    syncClock();
+    paint();
+  });
+  play.addEventListener("click", () => {
+    if (kind !== "video") return;
+    if (video.paused) {
+      if (video.currentTime > duration - 0.05) video.currentTime = 0;
+      void video.play();
+    } else {
+      video.pause();
+    }
+  });
+  time.addEventListener("input", () => {
+    video.currentTime = Number(time.value);
+    syncClock();
+    paint();
   });
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!file || !clean || !regions.length || busy || !kind) return;
+    if (!file || !regions.length || busy || !kind) return;
     const current = file;
     const currentKind = kind;
+    if (currentKind === "image" && !clean) return;
     const snapshot = regions.map((region) => ({ ...region }));
     const crop = readCrop();
     busy = true;
     run.disabled = true;
-    if (currentKind === "image") {
+    if (currentKind === "image" && clean) {
+      const still = clean;
       const copy = document.createElement("canvas");
-      copy.width = Math.max(2, Math.round(clean.width * crop.w));
-      copy.height = Math.max(2, Math.round(clean.height * crop.h));
+      copy.width = Math.max(2, Math.round(still.width * crop.w));
+      copy.height = Math.max(2, Math.round(still.height * crop.h));
       const ctx = copy.getContext("2d");
       if (!ctx) {
         setStatus(status, "error", "Could not prepare the export.");
@@ -541,7 +913,7 @@ export function mountRedact(host: HTMLElement) {
         run.disabled = false;
         return;
       }
-      paintMasked(ctx, clean, clean.width, clean.height, snapshot, 0, crop, "image");
+      paintMasked(ctx, still, still.width, still.height, snapshot, 0, crop, "image");
       copy.toBlob((blob) => {
         busy = false;
         run.disabled = false;
@@ -590,23 +962,6 @@ export function mountRedact(host: HTMLElement) {
 
 function box(start: { x: number; y: number }, end: { x: number; y: number }): NormRect | null {
   return normalizeRect(start.x, start.y, end.x, end.y);
-}
-
-async function firstFrame(file: File): Promise<{ canvas: HTMLCanvasElement | OffscreenCanvas; duration: number }> {
-  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
-  try {
-    const duration = await input.computeDuration();
-    const track = await input.getPrimaryVideoTrack();
-    if (!track) throw new Error("That file has no video track.");
-    if (!(await track.canDecode())) throw new Error("This browser cannot decode that video.");
-    const width = Math.min(960, await track.getDisplayWidth());
-    const sink = new CanvasSink(track, { width });
-    const rendered = await sink.getCanvas(await track.getFirstTimestamp());
-    if (!rendered) throw new Error("Could not read a frame.");
-    return { canvas: rendered.canvas, duration };
-  } finally {
-    input.dispose();
-  }
 }
 
 async function exportBlurred(options: {

@@ -360,6 +360,133 @@ a { color: inherit; }
 
 .stage canvas.draw { cursor: crosshair; touch-action: none; }
 
+.stage.has-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+  min-height: 240px;
+}
+
+.view-frame {
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: none;
+  scrollbar-color: #8a8174 transparent;
+}
+
+.view-scaler { flex: none; }
+
+.stage.has-view canvas,
+.stage.has-view img,
+.stage.has-view video {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+}
+
+.stage.has-view[data-pan="true"] canvas.draw { cursor: grab; }
+
+.stage.has-view .drop {
+  position: absolute;
+  inset: 12px 12px 52px;
+  z-index: 2;
+  width: auto;
+  min-height: 0;
+}
+
+.stage-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  background: #1b1916;
+  color: #e6e0d4;
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  z-index: 3;
+}
+
+.stage-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  background: transparent;
+  border: 1px solid #8a8174;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stage-btn[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--paper);
+}
+
+.zoom-read {
+  min-width: 3.4rem;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.stage.has-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: 0;
+}
+
+.stage.has-bar .drop,
+.stage.has-bar.paper textarea,
+.stage.has-bar canvas.wave {
+  flex: 1;
+  min-height: 180px;
+}
+
+.stage.paper .stage-bar {
+  background: var(--raised);
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+}
+
+.bench.portrait { grid-template-columns: 1fr; }
+
+.bench.portrait > :first-child {
+  height: min(72dvh, 920px);
+  min-height: min(68dvh, 480px);
+}
+
+.bench.portrait form.controls {
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+
+.page.editor:has(.bench.portrait) {
+  height: auto;
+  min-height: 100dvh;
+}
+
+.page.editor:has(.bench.portrait) #main { overflow: visible; }
+
+#transport {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+#transport .ghost { color: var(--mat-ink); border-color: #c9c0b0; }
+#transport #clock { padding: 0 12px 0 0; }
+
 .checker {
   background-color: #cfc6b6;
   background-image:
