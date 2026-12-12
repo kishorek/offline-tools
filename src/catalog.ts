@@ -49,6 +49,16 @@ export const tools: Tool[] = [
     href: "image/lab/",
   },
   {
+    id: "collage",
+    category: "image",
+    name: "Collage",
+    summary: "Arrange photos into grid and asymmetric layouts, add borders, text, and stickers, then save.",
+    engine: "Browser canvas",
+    privacy:
+      "The photos stay in this tab. Layout, text, stickers, and export are drawn on a canvas here. Nothing is uploaded.",
+    href: "image/collage/",
+  },
+  {
     id: "cutout",
     category: "image",
     name: "Cutout",

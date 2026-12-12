@@ -7,6 +7,7 @@ The catalog is grouped into Image, Video, and Audio so more tools can be added l
 | Group | Tool | What it does |
 | --- | --- | --- |
 | Image | Image lab | Resize, crop, rotate, adjust, filter, watermark, and re-encode JPEG, WebP, PNG, or AVIF. The new file drops embedded metadata. |
+| Image | Collage | Arrange photos into grid and asymmetric layouts, add borders, text, and stickers, then save. |
 | Image | Cutout | Portrait background removal with MODNet. |
 | Image | Upscale | 2× super-resolution with Swin2SR. Long edge is capped at 512 px before the model. |
 | Image | Trace | Raster to SVG with VTracer. |

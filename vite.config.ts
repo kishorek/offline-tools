@@ -39,6 +39,7 @@ function tesseractBrowserWorker(): Plugin {
 const pages = [
   "index.html",
   "image/lab/index.html",
+  "image/collage/index.html",
   "image/cutout/index.html",
   "image/upscale/index.html",
   "image/trace/index.html",

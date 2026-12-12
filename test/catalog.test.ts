@@ -16,5 +16,5 @@ test("every tool sits in a known category and a unique path", () => {
     ids.add(tool.id);
     hrefs.add(tool.href);
   }
-  assert.equal(tools.length, 8);
+  assert.equal(tools.length, 9);
 });
