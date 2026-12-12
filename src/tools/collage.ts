@@ -99,7 +99,7 @@ export function mountCollage(host: HTMLElement) {
             <p>Drop photos. Choose a layout, then save the collage.</p>
             <button class="ghost" type="button" id="pick">Choose photos</button>
           </div>
-          <canvas id="preview" class="draw" hidden></canvas>
+          <canvas id="preview" class="draw" tabindex="0" hidden></canvas>
         </div>
         <p class="meta" id="meta">No photos yet.</p>
       </div>
@@ -107,20 +107,20 @@ export function mountCollage(host: HTMLElement) {
         <details class="fold" open>
           <summary>Layout</summary>
           <div class="layout-tabs" id="layout-tabs" role="group" aria-label="Photos per layout"></div>
-          <div class="layout-grid" id="layout-grid"></div>
+          <div class="layout-grid" id="layout-grid" aria-label="Layout templates"></div>
         </details>
         <details class="fold">
           <summary>Photos</summary>
           <button class="ghost" type="button" id="add-photos">Choose photos</button>
           <p class="note" id="photo-hint">Photos fill empty slots in order. Drag a slot row onto another to swap.</p>
-          <ul class="slot-list" id="slot-list"></ul>
+          <ul class="slot-list" id="slot-list" aria-label="Photo slots"></ul>
           <label class="field" id="zoom-field" hidden>
             <span class="lbl slider-label"><span>Photo size</span><span class="val" id="zoom-val">100%</span></span>
             <input id="zoom" type="range" min="100" max="400" value="100" />
           </label>
           <div id="unused-wrap" hidden>
             <p class="lbl">Unused photos</p>
-            <ul class="unused-list" id="unused-list"></ul>
+            <ul class="unused-list" id="unused-list" aria-label="Unused photos"></ul>
           </div>
         </details>
         <details class="fold">
@@ -636,16 +636,21 @@ export function mountCollage(host: HTMLElement) {
   });
 
   stage.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     stage.dataset.drag = "true";
+    drop.dataset.drag = "true";
   });
   stage.addEventListener("dragleave", () => {
     delete stage.dataset.drag;
+    delete drop.dataset.drag;
   });
   stage.addEventListener("drop", (event) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     delete stage.dataset.drag;
-    const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    delete drop.dataset.drag;
+    const files = [...(event.dataTransfer.files ?? [])].filter((file) => file.type.startsWith("image/"));
     if (files.length === 0) {
       setStatus(status, "error", "That file type is not supported here.");
       return;
@@ -773,6 +778,24 @@ export function mountCollage(host: HTMLElement) {
         point.y <= entry.y + entry.h,
     );
     if (slot) openPicker(slot.index);
+  });
+
+  preview.addEventListener("keydown", (event) => {
+    const item =
+      state.selected?.kind === "text"
+        ? state.texts.find((entry) => entry.id === state.selected?.id)
+        : state.selected?.kind === "sticker"
+          ? state.stickers.find((entry) => entry.id === state.selected?.id)
+          : undefined;
+    if (!item) return;
+    const step = event.shiftKey ? 0.05 : 0.01;
+    if (event.key === "ArrowLeft") item.x = clamp(item.x - step, 0, 1);
+    else if (event.key === "ArrowRight") item.x = clamp(item.x + step, 0, 1);
+    else if (event.key === "ArrowUp") item.y = clamp(item.y - step, 0, 1);
+    else if (event.key === "ArrowDown") item.y = clamp(item.y + step, 0, 1);
+    else return;
+    event.preventDefault();
+    scheduleRender();
   });
 
   const addText = () => {

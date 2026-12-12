@@ -359,6 +359,7 @@ a { color: inherit; }
 .transport .meta { margin: 0; padding: 0; }
 
 .stage canvas.draw { cursor: crosshair; touch-action: none; }
+.stage[data-drag="true"] { outline: 2px dashed #8a8174; outline-offset: -8px; }
 
 .stage.has-view {
   position: relative;

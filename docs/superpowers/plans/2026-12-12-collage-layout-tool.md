@@ -47,7 +47,7 @@ import {
   layoutsFor,
   outputSizeForRatio,
   ratioPresets,
-} from "../src/layouts.ts";
+} from "../src/lib/layouts.ts";
 
 test("every layout has the advertised slot count", () => {
   for (const layout of layouts) {
@@ -136,7 +136,7 @@ test("output size preserves the requested ratio for all orientations", () => {
 - [ ] **Step 2: Run the tests and verify they fail**
 
 Run: `node --experimental-strip-types --test test/layouts.test.ts`
-Expected: FAIL — cannot find module `../src/layouts.ts`.
+Expected: FAIL — cannot find module `../src/lib/layouts.ts`.
 
 - [ ] **Step 3: Implement `src/lib/layouts.ts`**
 
@@ -399,6 +399,8 @@ git commit -m "Add collage layout templates and geometry."
 
 **Interfaces:**
 - Consumes: `LayoutTemplate`, `coverPlacement`, `outputSizeForRatio` from `src/lib/layouts.ts`.
+
+> Node's test runner resolves runtime imports literally, so `collage.ts` imports `./layouts.ts` with the extension. Add `"allowImportingTsExtensions": true` to `tsconfig.json`; `noEmit` is already enabled.
 - Produces: `CollagePhoto`, `PlatePhoto`, `CollageText`, `CollageSticker`, `CollageSelection`, `CollageState`, `ItemBounds`, `SlotBounds`, `CollageRender`, `renderCollage(request)`, `blankPlate()`, `createCollageState(layoutId)`, `assignPhotos(state, photoIds)`, `changeLayout(state, layoutId)`, `swapSlots(state, a, b)`, `unusedPhotos(state)`, `firstEmptySlot(state)`, `pointInBounds(x, y, bounds)`, `hitItem(x, y, items)`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -516,7 +518,7 @@ Expected: FAIL — cannot find module `../src/lib/collage.ts`.
 Create the file with the following content:
 
 ```ts
-import { coverPlacement, getLayout, outputSizeForRatio, type LayoutTemplate } from "./layouts";
+import { coverPlacement, getLayout, outputSizeForRatio, type LayoutTemplate } from "./layouts.ts";
 
 export type CollagePhoto = { id: string; bitmap: ImageBitmap; name: string };
 
